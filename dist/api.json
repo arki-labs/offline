@@ -1,6 +1,6 @@
 {
   "package": "@arki/offline",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "entries": [
     {
       "subpath": "./collections",
@@ -272,7 +272,7 @@
       "subpath": "./mutations",
       "name": "QueueStorage",
       "kind": "type",
-      "signature": "export type QueueStorage = { read(): Promise<QueuedMutation[] | QueueStorageFailure>; write(entries: QueuedMutation[]): Promise<void | QueueStorageFailure>; clear(): Promise<void | QueueStorageFailure>; };",
+      "signature": "export type QueueStorage = { read(): Promise<QueuedMutation[] | QueueStorageFailure>; write(entries: QueuedMutation[]): Promise<void | QueueStorageFailure>; /** Changes the stored entries in one transaction: safe when two tabs change the queue at once. */ update(change: (entries: QueuedMutation[]) => QueuedMutation[]): Promise<void | QueueStorageFailure>; clear(): Promise<void | QueueStorageFailure>; };",
       "jsdocSummary": ""
     },
     {
@@ -314,7 +314,7 @@
       "subpath": "./mutations",
       "name": "ReplayLoopOptions",
       "kind": "type",
-      "signature": "export type ReplayLoopOptions = { storage: QueueStorage; dlStore: DeadLetterStore; rpc: AnyRpcClient; /** Who is signed in now (`null`: nobody; `undefined`: not known yet). Read right before every send attempt. */ actorId: () => string | null | undefined; /** * When to retry a send that failed for a transient reason (5xx, network), and when to give up and * dead-letter the entry. `retry.delay(n, ...)` is the wait before retry `n`; `undefined` ends the retries. */ retry: Backoff; onDeadLetter?: (entry: QueuedMutation, error: Error) => void; onStateChange: (sending: boolean) => void; emit: (event: QueueEvent) => void; };",
+      "signature": "export type ReplayLoopOptions = { storage: QueueStorage; /** * The Web Lock every tab of this origin takes to drain the queue, so two tabs never send one entry * at the same time. Where the browser has no Web Locks (React Native), only this tab is serialised. */ drainLockName: string; dlStore: DeadLetterStore; rpc: AnyRpcClient; /** Who is signed in now (`null`: nobody; `undefined`: not known yet). Read right before every send attempt. */ actorId: () => string | null | undefined; /** * When to retry a send that failed for a transient reason (5xx, network), and when to give up and * dead-letter the entry. `retry.delay(n, ...)` is the wait before retry `n`; `undefined` ends the retries. */ retry: Backoff; onDeadLetter?: (entry: QueuedMutation, error: Error) => void; onStateChange: (sending: boolean) => void; emit: (event: QueueEvent) => void; };",
       "jsdocSummary": ""
     },
     {
@@ -452,6 +452,20 @@
     },
     {
       "subpath": "./orpc",
+      "name": "QueueCallContext",
+      "kind": "type",
+      "signature": "export type QueueCallContext = { readonly idempotencyKey?: string; readonly offlineActor?: string; };",
+      "jsdocSummary": "What the offline queue hands the link with each replayed call. The link's `headers` callback writes them back as the `Idempotency-Key` and `Offline-Actor` HTTP headers that the server's `idempotency` middleware reads."
+    },
+    {
+      "subpath": "./orpc",
+      "name": "queueRpcClient",
+      "kind": "function",
+      "signature": "export declare function queueRpcClient(link: ClientLink<QueueCallContext>): AnyRpcClient;",
+      "jsdocSummary": "The offline queue's `rpc` over an oRPC link (`RPCLink`, or any `ClientLink`). It calls the procedure at the queued path with the queue's headers in the call's context. A request that never reaches a server (fetch rejects with a `TypeError`: offline, DNS, connection refused) comes back as `QueueTransportUnavailable`, which the queue retries with the same idempotency key. Any other error is thrown as is, so the queue reads its HTTP status (4xx parks it, 401 waits for sign-in, 5xx retries)."
+    },
+    {
+      "subpath": "./orpc",
       "name": "SqliteIdempotencyDatabase",
       "kind": "type",
       "signature": "export type SqliteIdempotencyDatabase = Pick<SQLiteAsyncDatabase<'async', unknown, AnyRelations>, 'select' | 'insert'>;",
@@ -475,7 +489,7 @@
       "subpath": "./preset",
       "name": "CacheOnlyConfig",
       "kind": "type",
-      "signature": "export type CacheOnlyConfig = { tier: 'cache-only'; appId: string; buster?: string; devtools?: boolean; /** Forwarded to the underlying QueryClient — wire SuperJSON / staleTime / dehydration filters here. */ queryDefaults?: DefaultOptions; };",
+      "signature": "export type CacheOnlyConfig = { tier: 'cache-only'; appId: string; buster?: string; /** * How long a stored cache stays usable, in ms, counted from its last write. The whole cache is one * entry rewritten on every change, so a reader who uses the app never reaches it; it only clears a * device that was away longer. Default 24 hours. */ maxAge?: number; /** * Which queries the device keeps in IndexedDB. Server renders never read it (their dehydration is * the app router's). Default: the client's `queryDefaults.dehydrate` filter, else successful queries. */ shouldPersistQuery?: (query: Query) => boolean; devtools?: boolean; /** Forwarded to the underlying QueryClient — wire SuperJSON / staleTime / dehydration filters here. */ queryDefaults?: DefaultOptions; };",
       "jsdocSummary": ""
     },
     {
@@ -489,7 +503,7 @@
       "subpath": "./preset",
       "name": "OfflineRuntime",
       "kind": "type",
-      "signature": "export type OfflineRuntime = { /** * The browser's one persisted QueryClient. Browser only: reading it on the server throws, because a * module-level client there would be one cache shared by every request. On the server each render of * `Provider` gets its own client; read it with `useQueryClient()`. */ queryClient: QueryClient; /** * Writes the persisted query cache to IndexedDB now and resolves when it is stored. After removing * a query that must not come back (a deleted item), await it before the page can reload: the * automatic writes are throttled to one a second. Resolves `offline.query_cache_persist_failed` when * IndexedDB refuses the write. Browser only: on the server it rejects. */ persistNow: () => Promise<void | ReturnType<typeof QueryCachePersistFailed>>; queue?: OfflineMutationQueue; /** Stops the queue's replay loop and removes its window listeners. Call it when the runtime is torn down (tests, hot reload). */ dispose: () => void; /** In the browser: the persisted client. On the server: a fresh client for each request, never persisted. */ Provider: (props: { children: ReactNode; }) => ReactNode; };",
+      "signature": "export type OfflineRuntime = { /** * The browser's one persisted QueryClient. Browser only: reading it on the server throws, because a * module-level client there would be one cache shared by every request. On the server each render of * `Provider` gets its own client; read it with `useQueryClient()`. */ queryClient: QueryClient; /** * Writes the persisted query cache to IndexedDB now and resolves when it is stored. After removing * a query that must not come back (a deleted item), await it before the page can reload: the * automatic writes are throttled to one a second. Resolves `offline.query_cache_persist_failed` when * IndexedDB refuses the write. Browser only: on the server it rejects. */ persistNow: () => Promise<void | ReturnType<typeof QueryCachePersistFailed>>; /** * Resolves once the stored cache is back in `queryClient` (or found empty, expired or unreadable). * The restore starts when the runtime is created, not when a component mounts, so a route loader * can await it and read the cache before anything renders: an offline cold start opens on the * reader's stored pages instead of an empty cache. Already resolved on the server. */ restored: Promise<void>; queue?: OfflineMutationQueue; /** Stops the queue's replay loop and removes its window listeners. Call it when the runtime is torn down (tests, hot reload). */ dispose: () => void; /** * In the browser: the persisted client. On the server: `client` when given (the request's client * that the route loaders filled, so the render sees their data), else a fresh one for this render. * Never persisted on the server. */ Provider: (props: { client?: QueryClient; children: ReactNode; }) => ReactNode; };",
       "jsdocSummary": ""
     },
     {
@@ -503,7 +517,7 @@
       "subpath": "./preset",
       "name": "QueueConfig",
       "kind": "type",
-      "signature": "export type QueueConfig = { tier: 'queue'; appId: string; rpc: AnyRpcClient; /** Who is signed in now (`null`: signed out; `undefined`: not known yet). Queued writes replay only under the actor that queued them. */ actorId: () => string | null | undefined; buster?: string; devtools?: boolean; /** Forwarded to the underlying QueryClient — wire SuperJSON / staleTime / dehydration filters here. */ queryDefaults?: DefaultOptions; };",
+      "signature": "export type QueueConfig = { tier: 'queue'; appId: string; rpc: AnyRpcClient; /** Who is signed in now (`null`: signed out; `undefined`: not known yet). Queued writes replay only under the actor that queued them. */ actorId: () => string | null | undefined; buster?: string; /** * How long a stored cache stays usable, in ms, counted from its last write. The whole cache is one * entry rewritten on every change, so a reader who uses the app never reaches it; it only clears a * device that was away longer. Default 24 hours. */ maxAge?: number; /** * Which queries the device keeps in IndexedDB. Server renders never read it (their dehydration is * the app router's). Default: the client's `queryDefaults.dehydrate` filter, else successful queries. */ shouldPersistQuery?: (query: Query) => boolean; devtools?: boolean; /** Forwarded to the underlying QueryClient — wire SuperJSON / staleTime / dehydration filters here. */ queryDefaults?: DefaultOptions; };",
       "jsdocSummary": ""
     },
     {
@@ -587,8 +601,15 @@
       "subpath": "./query",
       "name": "CreatePersistedQueryClientOptions",
       "kind": "type",
-      "signature": "export type CreatePersistedQueryClientOptions = { /** * The key used to store the persisted QueryClient cache in IndexedDB. * @default 'arki-offline-query' */ storageKey?: string; /** * Maximum age of the persisted cache in milliseconds. Caches older than * this will be discarded on restore. * @default 86_400_000 (24 hours) */ maxAge?: number; /** * A buster string that, when changed, invalidates any previously persisted * cache. Defaults to `import.meta.env.VITE_BUILD_ID` so a new deploy * automatically busts stale caches. Outside Vite (no `import.meta.env`) it is `''`. * @default import.meta.env?.VITE_BUILD_ID ?? '' */ buster?: string; /** * Default options forwarded to the QueryClient constructor. */ defaultOptions?: DefaultOptions; };",
+      "signature": "export type CreatePersistedQueryClientOptions = { /** * The key used to store the persisted QueryClient cache in IndexedDB. * @default 'arki-offline-query' */ storageKey?: string; /** * Maximum age of the persisted cache in milliseconds. Caches older than * this will be discarded on restore. * @default 86_400_000 (24 hours) */ maxAge?: number; /** * A buster string that, when changed, invalidates any previously persisted * cache. Defaults to `import.meta.env.VITE_BUILD_ID` so a new deploy * automatically busts stale caches. Outside Vite (no `import.meta.env`) it is `''`. * @default import.meta.env?.VITE_BUILD_ID ?? '' */ buster?: string; /** * Which queries are written to IndexedDB. Only this decides what the device keeps; a server render's * own dehydration (SSR) never reads it. Falls back to the client's `defaultOptions.dehydrate` * filter, then to TanStack's default (successful queries). */ shouldPersistQuery?: (query: Query) => boolean; /** * Default options forwarded to the QueryClient constructor. */ defaultOptions?: DefaultOptions; };",
       "jsdocSummary": ""
+    },
+    {
+      "subpath": "./query",
+      "name": "hydrateServerQueries",
+      "kind": "function",
+      "signature": "export declare function hydrateServerQueries(client: QueryClient, text: string): DehydratedState | import(\"@arki/failure\").Failure<\"schema.async_required\", undefined> | import(\"@arki/failure\").Failure<\"schema.invalid_input\", { issues: readonly import(\"@standard-schema/spec\").StandardSchemaV1.Issue[]; }> | import(\"@arki/failure\").Failure<\"schema.validator_defect\", undefined>;",
+      "jsdocSummary": "Puts the queries a server render loaded into the browser's client before the first render reads them. TanStack's `hydrate` keeps whichever copy is newer, so a stored copy restored from IndexedDB never replaces the server's, in either order."
     },
     {
       "subpath": "./query",
@@ -599,9 +620,23 @@
     },
     {
       "subpath": "./query",
+      "name": "LoadFreshness",
+      "kind": "type",
+      "signature": "export type LoadFreshness = /** * Use the cached copy at once and refresh it in the background when it is stale. For pages whose * older copy is still the right page: a story, a list, a setting. */ 'cache-first' /** * Online, wait for the server when the copy is stale: an older copy would be the wrong page (today's * edition). Offline, or when the server does not answer, the cached copy is what the page shows. */ | 'network-first';",
+      "jsdocSummary": "How a route loader treats the copy a query already has in the cache."
+    },
+    {
+      "subpath": "./query",
+      "name": "loadQuery",
+      "kind": "function",
+      "signature": "export declare function loadQuery<TQueryFnData, TError, TData, TQueryKey extends QueryKey>(client: QueryClient, options: EnsureQueryDataOptions<TQueryFnData, TError, TData, TQueryKey>, freshness?: LoadFreshness): Promise<void>;",
+      "jsdocSummary": "Loads one query for a route loader so the page renders from the cache, and never waits on a network that is not there."
+    },
+    {
+      "subpath": "./query",
       "name": "PersistedQueryClient",
       "kind": "type",
-      "signature": "export type PersistedQueryClient = { queryClient: QueryClient; persister: IdbPersister; /** * Writes the whole cache to IndexedDB now and resolves when it is stored. Await it after removing * a query that must never come back (a deleted item) and before the page can reload; the * provider's own writes are throttled to one a second. */ persistNow: () => Promise<void | ReturnType<typeof QueryCachePersistFailed>>; /** Resolved buster string — forward to `PersistedQueryClientProvider`. */ buster: string; /** Resolved max age in ms — forward to `PersistedQueryClientProvider`. */ maxAge: number; };",
+      "signature": "export type PersistedQueryClient = { queryClient: QueryClient; persister: IdbPersister; /** * Writes the whole cache to IndexedDB now and resolves when it is stored. Await it after removing * a query that must never come back (a deleted item) and before the page can reload; the * provider's own writes are throttled to one a second. */ persistNow: () => Promise<void | ReturnType<typeof QueryCachePersistFailed>>; /** Resolved buster string — forward to `PersistedQueryClientProvider`. */ buster: string; /** Resolved max age in ms — forward to `PersistedQueryClientProvider`. */ maxAge: number; /** What every write uses: the `shouldPersistQuery` filter, when given. Forward to the provider too. */ dehydrateOptions: DehydrateOptions; };",
       "jsdocSummary": ""
     },
     {
@@ -624,6 +659,13 @@
       "kind": "variable",
       "signature": "export declare const QueryCachePersistFailed: import(\"@arki/failure\").FailureDefinition<\"offline.query_cache_persist_failed\", undefined>;",
       "jsdocSummary": "The persisted query cache could not be written to IndexedDB (storage full, private browsing, a blocked database, or a cache that cannot be serialized). The in-memory cache is unchanged."
+    },
+    {
+      "subpath": "./query",
+      "name": "serializeServerQueries",
+      "kind": "function",
+      "signature": "export declare function serializeServerQueries(client: QueryClient): string | null;",
+      "jsdocSummary": "The successful queries a server render loaded, as text for the router to ship with the HTML, or `null` when there are none. Text, because the router serializes only values whose type it can prove serializable (query data is `unknown` to it), and because the offline serializer keeps Temporal values and dates exactly as the IndexedDB copy does."
     },
     {
       "subpath": "./query",

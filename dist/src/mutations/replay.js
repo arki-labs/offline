@@ -57,7 +57,7 @@ function classifyResponse(error) {
 // Factory
 // ---------------------------------------------------------------------------
 export function createReplayLoop(options) {
-    const { storage, dlStore, rpc, actorId, retry, onDeadLetter, onStateChange, emit } = options;
+    const { storage, drainLockName, dlStore, rpc, actorId, retry, onDeadLetter, onStateChange, emit } = options;
     // A successful server call is never repeated in this runtime if queue cleanup fails.
     const accepted = new Map();
     let draining = false;
@@ -90,13 +90,10 @@ export function createReplayLoop(options) {
     }
     /** Remove an entry from the queue and park it in the dead-letter store. */
     async function deadLetter(entry, error) {
-        const after = await storage.read();
-        if (isFailure(after))
-            return after;
         const parked = await dlStore.add(entry, error);
         if (isFailure(parked))
             return parked;
-        const removed = await storage.write(after.filter(m => m.id !== entry.id));
+        const removed = await storage.update(after => after.filter(m => m.id !== entry.id));
         if (isFailure(removed))
             return removed;
         notify(() => emit({ type: 'dead-letter', entry, error }));
@@ -129,10 +126,7 @@ export function createReplayLoop(options) {
                 return result;
             if (result === 'sent') {
                 accepted.set(current.id, current);
-                const after = await storage.read();
-                if (isFailure(after))
-                    return QueueEffectUnconfirmed({ id: current.id, idempotencyKey: current.idempotencyKey }, { cause: after });
-                const removed = await storage.write(after.filter(m => m.id !== entry.id));
+                const removed = await storage.update(after => after.filter(m => m.id !== entry.id));
                 if (isFailure(removed))
                     return QueueEffectUnconfirmed({ id: current.id, idempotencyKey: current.idempotencyKey }, { cause: removed });
                 accepted.delete(current.id);
@@ -224,17 +218,23 @@ export function createReplayLoop(options) {
             notify(() => onStateChange(false));
         }
     }
-    async function updateEntry(updated) {
-        const current = await storage.read();
-        if (isFailure(current))
-            return current;
-        return storage.write(current.map(m => (m.id === updated.id ? updated : m)));
+    function updateEntry(updated) {
+        return storage.update(current => current.map(m => (m.id === updated.id ? updated : m)));
     }
-    // Serialise concurrent drain calls — only one drain runs at a time.
+    /**
+     * Runs one drain while holding the origin-wide drain lock. A tab that asks while another tab drains
+     * waits, then re-reads the queue: entries the other tab sent are gone by then, so none is sent twice.
+     */
+    function drainAcrossTabs() {
+        if (typeof navigator === 'undefined' || !('locks' in navigator))
+            return drain();
+        return navigator.locks.request(drainLockName, drain);
+    }
+    // Serialise concurrent drain calls — only one drain runs at a time in this tab.
     function scheduleDrain() {
         if (drainPromise)
             return drainPromise;
-        drainPromise = observeQueue('offline.queue.drain', drain).finally(() => {
+        drainPromise = observeQueue('offline.queue.drain', drainAcrossTabs).finally(() => {
             drainPromise = null;
         });
         return drainPromise;

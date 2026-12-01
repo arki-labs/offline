@@ -4,4 +4,6 @@ export { idempotencyKeyId } from './idempotency-id.js';
 export type { IdempotencyKeyId } from './idempotency-id.js';
 export { IdempotencyStoreUnconfirmed, IDEMPOTENCY_STORE_FAILURES } from './idempotency-failures.js';
 export type { IdempotencyStoreFailure } from './idempotency-failures.js';
+export { queueRpcClient } from './queue-rpc-client.js';
+export type { QueueCallContext } from './queue-rpc-client.js';
 //# sourceMappingURL=index.browser.d.ts.map

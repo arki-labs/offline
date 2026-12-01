@@ -16,7 +16,7 @@
     "dist/api-names/**"
   ],
   "name": "@arki/offline",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Offline-first building blocks for TanStack apps: a persisted query cache, a replayable mutation queue with dead letters, local collections, PWA caching, and an oRPC idempotency guard.",
   "license": "MIT",
   "repository": {
@@ -84,19 +84,19 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@arki/async": "0.3.1",
-    "@arki/contracts": "0.4.2",
-    "@arki/date": "0.5.2",
-    "@arki/failure": "0.4.0",
+    "@arki/async": "0.3.2",
+    "@arki/contracts": "0.4.4",
+    "@arki/date": "0.5.3",
+    "@arki/failure": "0.4.2",
     "@arki/log": "0.4.1",
-    "@arki/resilience": "0.3.3",
-    "@arki/schema": "0.3.1",
+    "@arki/resilience": "0.3.4",
+    "@arki/schema": "0.3.3",
     "@opentelemetry/api": "^1.9.1",
     "@tanstack/db": "^0.15.0",
-    "@tanstack/query-async-storage-persister": "5.104.1",
+    "@tanstack/query-async-storage-persister": "5.108.2",
     "@tanstack/query-persist-client-core": "^5.104.1",
     "@tanstack/react-db": "^0.5.10",
-    "@tanstack/react-query-persist-client": "5.104.1",
+    "@tanstack/react-query-persist-client": "5.108.2",
     "idb-keyval": "^6.3.0",
     "superjson": "latest",
     "workbox-expiration": "^7.4.1",
@@ -105,15 +105,19 @@
     "zod": "4.6.5"
   },
   "peerDependencies": {
-    "@arki/db": "^0.6.0",
-    "@orpc/contract": "^1.15.5",
-    "@orpc/server": "^1.15.5",
-    "@tanstack/react-query": "^5.104.1",
+    "@arki/db": "^0.7.0",
+    "@orpc/client": "^1.16.5",
+    "@orpc/contract": "^1.16.5",
+    "@orpc/server": "^1.16.5",
+    "@tanstack/react-query": "^5.108.2",
     "drizzle-orm": "^1.0.0-rc.4",
     "react": "^19.3.1"
   },
   "peerDependenciesMeta": {
     "@arki/db": {
+      "optional": true
+    },
+    "@orpc/client": {
       "optional": true
     }
   },

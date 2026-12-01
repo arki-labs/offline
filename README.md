@@ -1,4 +1,4 @@
-Read-only mirror of `@arki/offline` v0.2.0. Source and issues: arki-labs/arki. Docs: https://arki.dev/packages/offline. Published 2026-11-25 with provenance https://www.npmjs.com/package/@arki/offline/v/0.2.0#provenance.
+Read-only mirror of `@arki/offline` v0.3.0. Source and issues: arki-labs/arki. Docs: https://arki.dev/packages/offline. Published 2026-12-01 with provenance https://www.npmjs.com/package/@arki/offline/v/0.3.0#provenance.
 
 # @arki/offline
 
@@ -113,6 +113,23 @@ registerOfflineRoutes({
 
 New apps generated from `turbo gen` get Tier 1 out of the box.
 
+#### Route loaders and server renders
+
+`loadQuery(client, options, freshness)` from `@arki/offline/query` loads one query in a route loader and never waits on a missing network (TanStack's `ensureQueryData` waits forever offline). Offline it returns at once. `'cache-first'` (the default) answers with a stored copy and refreshes a stale one behind it. `'network-first'` waits for the server when online and falls back to the stored copy.
+
+`serializeServerQueries(client)` turns a server render's settled queries into text for the router to ship with the HTML. `hydrateServerQueries(client, text)` puts them into the browser's client before the first render. The newer copy wins, so a copy restored from IndexedDB never replaces the server's. Text that is not a hand-off returns the `parse` failure.
+
+```ts skip="fragment: uses the app own router and query options"
+import { hydrateServerQueries, loadQuery, serializeServerQueries } from '@arki/offline/query';
+
+// a route loader
+loader: ({ context }) => loadQuery(context.queryClient, issueQueryOptions(issueId), 'network-first'),
+
+// the router
+dehydrate: () => ({ queries: serializeServerQueries(requestQueryClient) }),
+hydrate: ({ queries }) => queries && hydrateServerQueries(offline.queryClient, queries),
+```
+
 ---
 
 ### Tier 2 — Queued offline writes (apps that need write durability)
@@ -120,17 +137,20 @@ New apps generated from `turbo gen` get Tier 1 out of the box.
 On top of Tier 1, mutations made while offline are serialized to IndexedDB and replayed in FIFO order when connectivity returns. Each mutation carries an idempotency key; the server deduplicates replays.
 
 ```ts skip="fragment: uses the app own router, database, queue or service worker"
+import { queueRpcClient } from '@arki/offline/orpc';
 import { createOfflineRuntime } from '@arki/offline/preset';
 
 // src/lib/offline.ts
 export const offline = createOfflineRuntime({
   tier: 'queue',
   appId: 'myapp',
-  rpc: rpcClient,    // structural AnyRpcClient interface — see below
+  rpc: queueRpcClient(link), // your RPCLink<QueueCallContext>, see below
   actorId: () => signedInUserId, // who is signed in now; `null` signed out; `undefined` not known yet
   devtools: true,    // OfflineDevPanel in development
 });
 ```
+
+`queueRpcClient(link)` sends each replayed write through your oRPC link. It puts `idempotencyKey` and `offlineActor` in the call's context (`QueueCallContext`); your link's `headers` callback writes them as the `Idempotency-Key` and `Offline-Actor` headers. When the request never reaches a server (fetch rejects with a `TypeError`), it answers `QueueTransportUnavailable`, which the queue retries with the same key. Any other error keeps its HTTP status for the queue to read. Another transport can implement the structural `AnyRpcClient` interface (`call(path, input, headers)`) itself.
 
 #### Account switch: a queued write replays only under the account that made it
 
@@ -215,6 +235,8 @@ if (isFailure(outcome)) return outcome;
 ```
 
 **TypeScript enforcement:** `useOfflineMutation(orpc.posts.create)` and `queue.enqueue(orpc.posts.create, input)` only compile when the contract marked the procedure with `offlineSafe(p)`. An unmarked procedure, an optional `offlineSafe?: true`, `offlineSafe: false`, or a raw `createTanstackQueryUtils` leaf (no identity) is a compile-time error. `enqueue` checks the mark at run time too, for plain JavaScript callers.
+
+**Several tabs:** every tab of the origin shares one stored queue. Each change to it (enqueue, send, retry, dead-letter) happens in one IndexedDB transaction, so tabs never lose each other's entries, and a drain holds the Web Lock `<storageKey>:drain`, so two tabs never send the same entry at once. Without Web Locks (React Native) only one tab exists anyway.
 
 **Not promised:**
 
@@ -522,7 +544,7 @@ Spans (OpenTelemetry API only; nothing is exported until the app configures an S
 | `offline.queue.enqueue` | each queued mutation | `failure.code` on failure |
 | `offline.queue.drain` | each drain of the queue | `failure.code` on failure |
 | `offline.queue.retry`, `offline.queue.discard` | each retry or discard of a dead-lettered mutation | `failure.code` on failure |
-| `offline.storage.read`, `offline.storage.write`, `offline.storage.clear` | each read, write or clear of the stored queue | `failure.code` on failure |
+| `offline.storage.read`, `offline.storage.write`, `offline.storage.update`, `offline.storage.clear` | each read, write, change or clear of the stored queue | `failure.code` on failure |
 | `offline.actor.read`, `offline.actor.remember`, `offline.actor.forget` | each read or change of the stored actor | `failure.code` on failure |
 | `offline.dead_letter.list`, `offline.dead_letter.add`, `offline.dead_letter.remove` | each dead-letter operation | `failure.code` on failure |
 | `offline.idempotency.store` | each server-side idempotency cache write (`@arki/offline/orpc`) | `failure.code` on failure |

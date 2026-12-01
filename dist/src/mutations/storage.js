@@ -1,12 +1,13 @@
 import { get, set, del } from 'idb-keyval';
 import { queuedMutationSchema } from './model-schemas.js';
 import { QueuePersistenceUnconfirmed, QueueStorageCorrupt, QueueStorageUnavailable } from './failures.js';
-import { readOfflineState, writeOfflineState } from './state.js';
+import { readOfflineState, updateOfflineState, writeOfflineState } from './state.js';
 import { observeQueue } from './telemetry.js';
 export function createQueueStorage(storageKey) {
     return {
         read: () => readOfflineState(storageKey, queuedMutationSchema.array(), []),
         write: entries => writeOfflineState(storageKey, entries, queuedMutationSchema.array()),
+        update: change => updateOfflineState(storageKey, queuedMutationSchema.array(), [], change),
         clear: () => observeQueue('offline.storage.clear', async () => {
             try {
                 await del(storageKey);

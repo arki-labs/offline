@@ -1,6 +1,6 @@
 import { isFailure } from '@arki/failure';
 import { deadLetterEntrySchema } from './model-schemas.js';
-import { readOfflineState, writeOfflineState } from './state.js';
+import { readOfflineState, updateOfflineState } from './state.js';
 import { observeQueue } from './telemetry.js';
 export function createDeadLetterStore(storageKey) {
     const listeners = new Set();
@@ -28,23 +28,17 @@ export function createDeadLetterStore(storageKey) {
             return entries.map(entry => entry.mutation);
         }),
         add: (mutation, error) => observeQueue('offline.dead_letter.add', async () => {
-            const entries = await readAll();
-            if (isFailure(entries))
-                return entries;
             const entry = {
                 mutation, error: { message: error.message, name: error.name }, deadLetteredAt: Date.now(),
             };
-            const result = await writeOfflineState(storageKey, [...entries.filter(existing => existing.mutation.id !== mutation.id), entry], deadLetterEntrySchema.array());
+            const result = await updateOfflineState(storageKey, deadLetterEntrySchema.array(), [], entries => [...entries.filter(existing => existing.mutation.id !== mutation.id), entry]);
             if (isFailure(result))
                 return result;
             notify();
             return;
         }),
         remove: id => observeQueue('offline.dead_letter.remove', async () => {
-            const entries = await readAll();
-            if (isFailure(entries))
-                return entries;
-            const result = await writeOfflineState(storageKey, entries.filter(entry => entry.mutation.id !== id), deadLetterEntrySchema.array());
+            const result = await updateOfflineState(storageKey, deadLetterEntrySchema.array(), [], entries => entries.filter(entry => entry.mutation.id !== id));
             if (isFailure(result))
                 return result;
             notify();

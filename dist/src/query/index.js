@@ -1,6 +1,8 @@
 export { createIdbPersister } from './idb-persister.js';
 export { QueryCachePersistFailed } from './failures.js';
 export { createPersistedQueryClient } from './createPersistedQueryClient.js';
+export { loadQuery } from './loadQuery.js';
+export { hydrateServerQueries, serializeServerQueries } from './server-queries.js';
 export { PersistedQueryClientProvider } from './PersistedQueryClientProvider.js';
 // `useIsRestoring` reads the `IsRestoringProvider` context that
 // `PersistedQueryClientProvider` sets while the persisted cache hydrates from

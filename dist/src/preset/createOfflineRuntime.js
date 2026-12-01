@@ -1,10 +1,10 @@
-import { isServer, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createElement, Fragment, useState } from 'react';
+import { IsRestoringProvider, isServer, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { persistQueryClient } from '@tanstack/query-persist-client-core';
+import { createElement, Fragment, useEffect, useState } from 'react';
 import { OfflineDevPanel } from '../devtools/DevPanel.js';
 import { OfflineQueueProvider } from '../mutations/OfflineQueueProvider.js';
 import { createOfflineMutationQueue } from '../mutations/queue.js';
 import { createPersistedQueryClient } from '../query/createPersistedQueryClient.js';
-import { PersistedQueryClientProvider } from '../query/PersistedQueryClientProvider.js';
 function browserOnly(member) {
     return new Error(`@arki/offline: offline.${member} exists only in the browser. On the server every request gets its own ` +
         'QueryClient inside <offline.Provider>; read it with useQueryClient().');
@@ -79,8 +79,49 @@ export function createOfflineRuntime(config) {
         : createPersistedQueryClient({
             storageKey: `arki-offline-query:${appId}`,
             buster: config.buster,
+            maxAge: config.maxAge,
+            shouldPersistQuery: config.shouldPersistQuery,
             defaultOptions: queryDefaults,
         });
+    // TanStack Query starts out online and learns otherwise only from an `offline` event, which a page
+    // loaded while offline never fires: queries and loaders would then call a server they cannot reach.
+    // Start from the browser's own flag. (React Native has none: `navigator.onLine` is undefined there.)
+    if (!isServer && typeof navigator !== 'undefined' && navigator.onLine === false)
+        onlineManager.setOnline(false);
+    // Restore now, then save on every change (throttled by the persister). `persistQueryClient` catches a
+    // failed or expired restore itself (it drops the stored entry), so `restored` never rejects.
+    let restoreDone = persisted === undefined;
+    const restored = persisted
+        ? persistQueryClient({
+            queryClient: persisted.queryClient,
+            persister: persisted.persister,
+            maxAge: persisted.maxAge,
+            buster: persisted.buster,
+            dehydrateOptions: persisted.dehydrateOptions,
+        })[1].then(() => {
+            restoreDone = true;
+        })
+        : Promise.resolve();
+    /**
+     * The browser provider. While the restore runs, `IsRestoringProvider` holds back the first fetches of
+     * mounted queries, as TanStack's `PersistQueryClientProvider` does, so a query does not fetch what
+     * the restore is about to put back.
+     */
+    function BrowserQueryClientProvider(props) {
+        const [isRestoring, setIsRestoring] = useState(!restoreDone);
+        useEffect(() => {
+            let active = true;
+            if (isRestoring)
+                void restored.then(() => active && setIsRestoring(false));
+            return () => {
+                active = false;
+            };
+        }, [isRestoring]);
+        return createElement(QueryClientProvider, {
+            client: props.client,
+            children: createElement(IsRestoringProvider, { value: isRestoring, children: props.children }),
+        });
+    }
     let queue;
     if (config.tier === 'queue') {
         queue = createOfflineMutationQueue({
@@ -90,7 +131,7 @@ export function createOfflineRuntime(config) {
             actorId: config.actorId,
         });
     }
-    function Provider({ children }) {
+    function Provider({ client, children }) {
         let content = children;
         // Dev panel floats visually, but must stay inside the queue provider when
         // tier 'queue' is enabled so it can inspect queued/dead-lettered writes.
@@ -101,17 +142,13 @@ export function createOfflineRuntime(config) {
         if (queue) {
             content = createElement(OfflineQueueProvider, { queue, children: content });
         }
-        // Outer: the query client provider. On the server, a fresh client for this request.
+        // Outer: the query client provider. On the server, the request's client, or a fresh one.
         if (!persisted) {
+            if (client)
+                return createElement(QueryClientProvider, { client, children: content });
             return createElement(RequestQueryClientProvider, { defaultOptions: queryDefaults, children: content });
         }
-        return createElement(PersistedQueryClientProvider, {
-            client: persisted.queryClient,
-            persister: persisted.persister,
-            maxAge: persisted.maxAge,
-            buster: persisted.buster,
-            children: content,
-        });
+        return createElement(BrowserQueryClientProvider, { client: persisted.queryClient, children: content });
     }
     return {
         get queryClient() {
@@ -120,6 +157,7 @@ export function createOfflineRuntime(config) {
             return persisted.queryClient;
         },
         persistNow: () => (persisted ? persisted.persistNow() : Promise.reject(browserOnly('persistNow()'))),
+        restored,
         queue,
         dispose: () => queue?.dispose(),
         Provider,

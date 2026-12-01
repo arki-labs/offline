@@ -1,4 +1,4 @@
-import type { DefaultOptions } from '@tanstack/react-query';
+import type { DefaultOptions, DehydrateOptions, Query } from '@tanstack/react-query';
 import { QueryClient } from '@tanstack/react-query';
 import type { IdbPersister } from './idb-persister.js';
 import type { QueryCachePersistFailed } from './failures.js';
@@ -22,6 +22,12 @@ export type CreatePersistedQueryClientOptions = {
      */
     buster?: string;
     /**
+     * Which queries are written to IndexedDB. Only this decides what the device keeps; a server render's
+     * own dehydration (SSR) never reads it. Falls back to the client's `defaultOptions.dehydrate`
+     * filter, then to TanStack's default (successful queries).
+     */
+    shouldPersistQuery?: (query: Query) => boolean;
+    /**
      * Default options forwarded to the QueryClient constructor.
      */
     defaultOptions?: DefaultOptions;
@@ -39,6 +45,8 @@ export type PersistedQueryClient = {
     buster: string;
     /** Resolved max age in ms — forward to `PersistedQueryClientProvider`. */
     maxAge: number;
+    /** What every write uses: the `shouldPersistQuery` filter, when given. Forward to the provider too. */
+    dehydrateOptions: DehydrateOptions;
 };
 /**
  * Creates a TanStack QueryClient paired with an IndexedDB-backed persister.

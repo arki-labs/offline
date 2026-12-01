@@ -6,4 +6,5 @@ export { IdempotencyStoreUnconfirmed, IDEMPOTENCY_STORE_FAILURES } from './idemp
 export { IdempotencyRepository } from './idempotency-repository.js';
 export { SqliteIdempotencyRepository } from './idempotency-repository-sqlite.js';
 export { idempotency } from './idempotency.js';
+export { queueRpcClient } from './queue-rpc-client.js';
 //# sourceMappingURL=index.js.map

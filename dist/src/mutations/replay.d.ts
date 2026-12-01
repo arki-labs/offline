@@ -5,6 +5,11 @@ import type { AnyRpcClient, QueuedMutation, QueueEvent } from './queue.js';
 import type { QueueStorage } from './storage.js';
 export type ReplayLoopOptions = {
     storage: QueueStorage;
+    /**
+     * The Web Lock every tab of this origin takes to drain the queue, so two tabs never send one entry
+     * at the same time. Where the browser has no Web Locks (React Native), only this tab is serialised.
+     */
+    drainLockName: string;
     dlStore: DeadLetterStore;
     rpc: AnyRpcClient;
     /** Who is signed in now (`null`: nobody; `undefined`: not known yet). Read right before every send attempt. */

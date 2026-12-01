@@ -111,6 +111,7 @@ export function createOfflineMutationQueue(options) {
     // -------------------------------------------------------------------------
     const loop = createReplayLoop({
         storage,
+        drainLockName: `${storageKey}:drain`,
         dlStore,
         rpc,
         actorId: signedInActor,
@@ -140,14 +141,11 @@ export function createOfflineMutationQueue(options) {
         const bound = now === undefined ? await lastActor.read() : now;
         if (isFailure(bound))
             return bound;
-        const current = await storage.read();
-        if (isFailure(current))
-            return current;
         const entry = {
             id, idempotencyKey, procedurePath: op.path, input, actorId: bound,
             enqueuedAt: Date.now(), attempts: 0,
         };
-        const persisted = await storage.write([...current, entry]);
+        const persisted = await storage.update(current => [...current, entry]);
         if (isFailure(persisted)) {
             if (!QueuePersistenceUnconfirmed.is(persisted))
                 return persisted;
@@ -214,10 +212,7 @@ export function createOfflineMutationQueue(options) {
             // Reset attempts, re-enqueue, remove from dead-letter. The entry keeps
             // its actorId: a retry never rebinds a write to whoever is signed in now.
             const reset = { ...mutation, attempts: 0, lastError: undefined };
-            const current = await storage.read();
-            if (isFailure(current))
-                return current;
-            const queued = await storage.write([...current.filter(entry => entry.id !== id), reset]);
+            const queued = await storage.update(current => [...current.filter(entry => entry.id !== id), reset]);
             if (isFailure(queued))
                 return queued;
             const removed = await dlStore.remove(id);
